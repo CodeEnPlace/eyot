@@ -1,0 +1,12 @@
+# All Paths are relative to THIS FILE
+# If you move this config file, you will need to update the paths
+typescript = false
+
+[src]
+glob = "./dineamik/*.jsx"
+
+[dst]
+dir = "./target"
+
+[srv]
+path = "/dineamik"

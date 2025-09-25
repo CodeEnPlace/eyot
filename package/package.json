@@ -1,0 +1,18 @@
+{
+  "name": "@jam-today/dinamik",
+  "version": "0.0.0",
+  "description": "RSC, some assembely required",
+  "license": "ISC",
+  "author": "",
+  "type": "module",
+  "main": "index.mjs",
+  "bin": {
+    "dine": "index.mjs"
+  },
+  "scripts": {},
+  "dependencies": {
+    "esbuild": "^0.25.10",
+    "glob": "^11.0.3",
+    "toml": "^3.0.0"
+  }
+}
