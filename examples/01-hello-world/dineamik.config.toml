@@ -6,7 +6,7 @@ typescript = false
 glob = "./dineamik/*.jsx"
 
 [dst]
-dir = "./target"
+dir = "./target/dineamik"
 
 [srv]
 path = "/dineamik"

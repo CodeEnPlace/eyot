@@ -43,7 +43,7 @@ typescript = false
 glob = "./dineamik/*.jsx"
 
 [dst]
-dir = "./target"
+dir = "./target/dineamik"
 
 [srv]
 path = "/dineamik"
@@ -67,6 +67,7 @@ async function build(configFilePath) {
     target: ["es2020"],
     format: "esm",
     bundle: true,
+    minify: true,
   };
   const [
     {
@@ -88,6 +89,7 @@ async function build(configFilePath) {
         contents: `
 export {hydrateRoot} from "react-dom/client";
 export {default} from "react";
+export {jsx} from "react/jsx-runtime";
 `,
       },
       outfile: _path.join(config.dst.dir, "client", "runtime.js"),
@@ -97,45 +99,51 @@ export {default} from "react";
 
   console.log("wrote", _path.join(config.dst.dir, "client", "runtime.js"));
 
-  const serverSrc = Object.entries(outputs)
-    .map(([_outPath, { entryPoint: _entryPoint, exports }]) => {
-      const outPath = _path.join(process.cwd(), _outPath);
-      const entryPoint = _path.join(process.cwd(), _entryPoint);
-      const clientServedPath = _path.join(
-        config.srv.path,
-        _path.relative(_path.join(config.dst.dir, "client"), outPath),
-      );
-      const serverScriptImportPath = _path.relative(
-        serverScriptPath,
-        entryPoint,
-      );
+  const serverSrc =
+    `        import {useId}from "react"; ` +
+    Object.entries(outputs)
+      .map(([_outPath, { entryPoint: _entryPoint, exports }]) => {
+        const outPath = _path.join(process.cwd(), _outPath);
+        const entryPoint = _path.join(process.cwd(), _entryPoint);
+        const clientServedPath = _path.join(
+          config.srv.path,
+          _path.relative(_path.join(config.dst.dir, "client"), outPath),
+        );
+        const serverScriptImportPath = _path.relative(
+          _path.join(serverScriptPath, ".."),
+          entryPoint,
+        );
 
-      console.log("wrote", outPath);
+        console.log("wrote", outPath);
 
-      return `
+        return `
 import {${exports.map((x) => `${x} as Dineamik_${x}`).join(",")}} from ${JSON.stringify(serverScriptImportPath)};
 
 ${exports
   .map(
     (x) => `export function ${x}(){
+    const id = useId()
   return <>
-  <script type="importmap"> {JSON.stringify({ "imports": { "react": ${JSON.stringify(dineamikRuntimeScriptPath)}, } })} </script>
+  <script
+    type="importmap"
+    dangerouslySetInnerHTML={{__html: ${JSON.stringify(JSON.stringify({ imports: { react: dineamikRuntimeScriptPath } }))}}}
+  />
 
-  <Dineamik_${x}/>
+  <div id={id}><Dineamik_${x}/></div>
 
-  <script type="module" >
+  <script type="module" id={id}>
 {\`
 import {${x}} from ${JSON.stringify(clientServedPath)};
-import { hydrateRoot } from ${JSON.stringify(dineamikRuntimeScriptPath)};
-const root = hydrateRoot(document.currentScript.previousElementSibling, ${x});
+import { hydrateRoot, jsx } from ${JSON.stringify(dineamikRuntimeScriptPath)};
+const root = hydrateRoot(document.getElementById(\${JSON.stringify(id)}), jsx(${x}, {}));
 \`}
   </script>
   </>
   } `,
   )
   .join("\n")}        `.trim();
-    })
-    .join("\n");
+      })
+      .join("\n");
 
   await fs.writeFile(_path.join(config.dst.dir, "server.jsx"), serverSrc);
 
