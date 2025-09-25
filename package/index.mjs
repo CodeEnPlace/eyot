@@ -67,7 +67,7 @@ async function build(configFilePath) {
     target: ["es2020"],
     format: "esm",
     bundle: true,
-    minify: true,
+    // minify: true,
   };
   const [
     {
@@ -121,7 +121,7 @@ import {${exports.map((x) => `${x} as Dineamik_${x}`).join(",")}} from ${JSON.st
 
 ${exports
   .map(
-    (x) => `export function ${x}(){
+    (x) => `export function ${x}(props){
     const id = useId()
   return <>
   <script
@@ -129,13 +129,13 @@ ${exports
     dangerouslySetInnerHTML={{__html: ${JSON.stringify(JSON.stringify({ imports: { react: dineamikRuntimeScriptPath } }))}}}
   />
 
-  <div id={id}><Dineamik_${x}/></div>
+  <div id={id}><Dineamik_${x} {...props}/></div>
 
   <script type="module" id={id}>
 {\`
 import {${x}} from ${JSON.stringify(clientServedPath)};
 import { hydrateRoot, jsx } from ${JSON.stringify(dineamikRuntimeScriptPath)};
-const root = hydrateRoot(document.getElementById(\${JSON.stringify(id)}), jsx(${x}, {}));
+const root = hydrateRoot(document.getElementById(\${JSON.stringify(id)}), jsx(${x}, \${JSON.stringify(props)}));
 \`}
   </script>
   </>

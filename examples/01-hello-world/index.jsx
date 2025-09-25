@@ -3,20 +3,33 @@ import { renderToPipeableStream } from "react-dom/server";
 import { Counter, Clock } from "./target/dineamik/server.jsx";
 import express from "express";
 
-async function SubComp() {
-  const x = await new Promise((done) => setTimeout(done, 1000, "chungus"));
+async function SubComp({ children }) {
+  const startAt = await new Promise((done) =>
+    setTimeout(done, 1000, (Math.random() * 100) | 0),
+  );
 
-  return <div>this was async {x}</div>;
+  return <div>this was async {children(startAt)}</div>;
 }
 
 function App() {
   return (
-    <div>
-      <h1>Hello, this rendered on the server</h1>
-      <Counter />
-      <SubComp />
-      <Clock />
-    </div>
+    <html>
+      <body>
+        <div>
+          <h1>Hello, this rendered on the server</h1>
+          <Suspense fallback={<div>fallback</div>}>
+            <SubComp>
+              {(startAt) => (
+                <>
+                  <Counter startAt={startAt} />
+                  <Clock />
+                </>
+              )}
+            </SubComp>
+          </Suspense>
+        </div>
+      </body>
+    </html>
   );
 }
 
