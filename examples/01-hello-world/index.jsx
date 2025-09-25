@@ -34,6 +34,8 @@ function App() {
   );
 }
 
+const PORT = "3333";
+
 express()
   .use("/dineamik", express.static("./target/dineamik/client"))
   .use("/app", (request, response) => {
@@ -44,4 +46,6 @@ express()
       },
     });
   })
-  .listen(3333);
+  .listen(PORT, () =>
+    console.log("started server on", `http://localhost:${PORT}`),
+  );

@@ -7,19 +7,39 @@ import esbuild from "esbuild";
 import { glob } from "glob";
 import arg from "arg";
 import * as prettier from "prettier";
+import chalk from "chalk";
 
 const argSpec = {
-  "--app": String,
   "--config": String,
+  "--help": Boolean,
   "--production": Boolean,
   "--verbose": Boolean,
-  "-a": "--app",
   "-c": "--config",
+  "-h": "--help",
   "-p": "--production",
   "-v": "--verbose",
 };
 
 const args = arg(argSpec);
+
+if (args["--help"]) {
+  console.log(`
+${chalk.blue("dineamik")}
+React Server Components, some assembly required
+
+Commands:
+  ${chalk.blue("dine")} ${chalk.green("init")}       \t create the a dineamik.config.toml file for your project
+  ${chalk.blue("dine")} ${chalk.green("codegen")}    \t build just the codegened files 
+  ${chalk.blue("dine")} ${chalk.green("build")}      \t build the whole project
+
+Flags:    
+  ${chalk.yellow("-c --config")}     \t path to the config file
+  ${chalk.yellow("-h --help")}       \t print this help text
+  ${chalk.yellow("-p --production")} \t bundle for production
+  ${chalk.yellow("-v --verbose")}    \t enable more logs
+    `);
+  process.exit(0);
+}
 
 const configFilePath = _path.join(
   process.cwd(),
@@ -61,20 +81,21 @@ async function init() {
 # All Paths are relative to THIS FILE
 # If you move this config file, you will need to update the paths
 
-typescript = false
+typescript = false # generate typescript files (leave false to generate plain javascript (this is currently not implemented, but is obviously a requirement for a serious v1 release))
 
 [src]
-app  = "./index.jsx"
-glob = "./dineamik/*.jsx"
+app  = "./index.jsx" # The entry point for your server bundle.
+glob = "./dineamik/*.jsx" # Glob to select all your interactive component entry points
 
 [out]
-app    = "./target/dineamik/app.cjs"
-client = "./target/dineamik/client"
-server = "./target/dineamik/server.jsx"
+app    = "./target/dineamik/app.cjs" # Output file for your server bundle
+client = "./target/dineamik/client" # Output directory for your interactive elements, 1 file per element
+components = "./target/dineamik/components.jsx" # A file for your code to access your client-side components on the server
 
 [server]
-path = "/dineamik"
+path = "/dineamik" # the path from which you will serve the static files written to out.client
 
+# config for esbuild:
 [esbuild.client]
 format = "esm"
 target = ["es2020"]
@@ -206,14 +227,14 @@ async function build() {
   const config = await loadConfig();
 
   const commonConfig = {
-    ...(config.esbuild?.server ?? {}),
+    ...(config.esbuild?.components ?? {}),
     minify: args["--production"],
     bundle: true,
   };
 
   await esbuild.build({
     ...commonConfig,
-    entryPoints: [args["--app"]],
+    entryPoints: [config.src.app],
     outfile: _path.join(config.out.app),
   });
 
