@@ -5,29 +5,51 @@ import _path from "path";
 import toml from "toml";
 import esbuild from "esbuild";
 import { glob } from "glob";
+import arg from "arg";
+
+const argSpec = {
+  "--app": String,
+  "--config": String,
+  "--production": Boolean,
+  "--verbose": Boolean,
+  "-a": "--app",
+  "-c": "--config",
+  "-p": "--production",
+  "-v": "--verbose",
+};
+
+const args = arg(argSpec);
+
+const configFilePath = _path.join(
+  process.cwd(),
+  args["--config"] ?? "./dineamik.config.toml",
+);
 
 async function fileExists(path) {
   try {
-    await fs.open("foo.txt", "r");
+    await fs.open(path, "r");
     return true;
   } catch {
     return false;
   }
 }
 
-async function loadConfig(_configFilePath) {
-  let configFilePath = _path.join(process.cwd(), _configFilePath);
+let config = null;
+async function loadConfig() {
+  if (config) return config;
   console.info("loading", configFilePath);
-  const config = JSON.parse(
+  config = JSON.parse(
     JSON.stringify(toml.parse(await fs.readFile(configFilePath))),
   );
   config.src.glob = _path.join(configFilePath, "..", config.src.glob);
-  config.dst.dir = _path.join(configFilePath, "..", config.dst.dir);
-  console.info("loaded config", config);
-  return config;
+  config.out.client = _path.join(configFilePath, "..", config.out.client);
+  config.out.server = _path.join(configFilePath, "..", config.out.server);
+  config.out.app = _path.join(configFilePath, "..", config.out.app);
+  if (args["--verbose"]) console.info("loaded config", config);
+  return loadConfig();
 }
 
-async function init(configFilePath) {
+async function init() {
   if (await fileExists(configFilePath))
     throw new Error(`${configFilePath} already exists`);
 
@@ -37,35 +59,43 @@ async function init(configFilePath) {
     `
 # All Paths are relative to THIS FILE
 # If you move this config file, you will need to update the paths
+
 typescript = false
 
 [src]
+app  = "./index.jsx"
 glob = "./dineamik/*.jsx"
 
-[dst]
-dir = "./target/dineamik"
+[out]
+app    = "./target/dineamik/app.cjs"
+client = "./target/dineamik/client"
+server = "./target/dineamik/server.jsx"
 
 [srv]
 path = "/dineamik"
+
+[eslint.client]
+format = "esm"
+target = ["es2020"]
+
+[eslint.server]
+format   = "cjs"
+jsx      = "automatic"
+platform = "node"
     `.trim(),
   );
   console.info("wrote initial config to ", configFilePath);
 }
 
-async function codegen(configFilePath) {
-  const config = await loadConfig(configFilePath);
-}
-
-async function build(configFilePath) {
-  const config = await loadConfig(configFilePath);
+async function codegen() {
+  const config = await loadConfig();
   const entryPoints = await glob(config.src.glob);
 
-  const serverScriptPath = _path.join(config.dst.dir, "server.js");
+  const serverScriptPath = _path.join(config.out.server);
   const dineamikRuntimeScriptPath = _path.join(config.srv.path, "runtime.js");
 
   const commonConfig = {
-    target: ["es2020"],
-    format: "esm",
+    ...(config.eslint?.client ?? {}),
     bundle: true,
     // minify: true,
   };
@@ -75,15 +105,16 @@ async function build(configFilePath) {
     },
   ] = await Promise.all([
     esbuild.build({
+      ...commonConfig,
       entryPoints,
       entryNames: "[dir]/[name]-[hash]",
-      outdir: _path.join(config.dst.dir, "client"),
+      outdir: _path.join(config.out.client),
       metafile: true,
       external: ["react"],
-      ...commonConfig,
     }),
 
     esbuild.build({
+      ...commonConfig,
       stdin: {
         resolveDir: process.cwd(),
         contents: `
@@ -92,12 +123,11 @@ export {default} from "react";
 export {jsx} from "react/jsx-runtime";
 `,
       },
-      outfile: _path.join(config.dst.dir, "client", "runtime.js"),
-      ...commonConfig,
+      outfile: _path.join(config.out.client, "runtime.js"),
     }),
   ]);
 
-  console.log("wrote", _path.join(config.dst.dir, "client", "runtime.js"));
+  console.log("wrote", _path.join(config.out.client, "runtime.js"));
 
   const serverSrc =
     `        import {useId}from "react"; ` +
@@ -107,7 +137,7 @@ export {jsx} from "react/jsx-runtime";
         const entryPoint = _path.join(process.cwd(), _entryPoint);
         const clientServedPath = _path.join(
           config.srv.path,
-          _path.relative(_path.join(config.dst.dir, "client"), outPath),
+          _path.relative(_path.join(config.out.client), outPath),
         );
         const serverScriptImportPath = _path.relative(
           _path.join(serverScriptPath, ".."),
@@ -145,13 +175,31 @@ const root = hydrateRoot(document.getElementById(\${JSON.stringify(id)}), jsx(${
       })
       .join("\n");
 
-  await fs.writeFile(_path.join(config.dst.dir, "server.jsx"), serverSrc);
+  await fs.writeFile(serverScriptPath, serverSrc);
 
-  console.log("wrote", _path.join(config.dst.dir, "server.jsx"));
+  console.log("wrote", serverScriptPath);
 }
 
-async function watch(configFilePath) {
-  const config = await loadConfig(configFilePath);
+async function build() {
+  await codegen();
+  const config = await loadConfig();
+
+  const commonConfig = {
+    ...(config.eslint?.server ?? {}),
+    bundle: true,
+  };
+
+  await esbuild.build({
+    ...commonConfig,
+    entryPoints: [args["--app"]],
+    outfile: _path.join(config.out.app),
+  });
+
+  console.log("wrote", _path.join(config.out.app));
+}
+
+async function watch() {
+  const config = await loadConfig();
 }
 
 const commands = {
@@ -168,7 +216,7 @@ if (!command) {
   process.exit(1);
 }
 
-command(process.argv[3]).catch((err) => {
+command().catch((err) => {
   console.error(err);
   process.exit(1);
 });

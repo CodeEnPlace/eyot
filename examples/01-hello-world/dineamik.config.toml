@@ -1,12 +1,25 @@
 # All Paths are relative to THIS FILE
 # If you move this config file, you will need to update the paths
+
 typescript = false
 
 [src]
 glob = "./dineamik/*.jsx"
+app = "./index.jsx"
 
-[dst]
-dir = "./target/dineamik"
+[out]
+client = "./target/dineamik/client"
+server = "./target/dineamik/server.jsx"
+app = "./target/dineamik/app.cjs"
 
 [srv]
 path = "/dineamik"
+
+[eslint.client]
+target = ["es2020"]
+format = "esm"
+
+[eslint.server]
+platform = "node"
+format = "cjs"
+jsx = "automatic"

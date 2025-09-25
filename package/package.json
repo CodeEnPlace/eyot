@@ -11,6 +11,7 @@
   },
   "scripts": {},
   "dependencies": {
+    "arg": "^5.0.2",
     "esbuild": "^0.25.10",
     "glob": "^11.0.3",
     "toml": "^3.0.0"
