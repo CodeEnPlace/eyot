@@ -1,6 +1,6 @@
 import React from "react";
 import { renderToPipeableStream } from "react-dom/server";
-import { Counter, Clock } from "./target/dineamik/server.jsx";
+import { HeadPrelude, Counter, Clock } from "./target/dineamik/server.jsx";
 import express from "express";
 
 async function SubComp({ children }) {
@@ -14,6 +14,9 @@ async function SubComp({ children }) {
 function App() {
   return (
     <html>
+      <head>
+        <HeadPrelude />
+      </head>
       <body>
         <div>
           <h1>Hello, this rendered on the server</h1>
@@ -36,7 +39,7 @@ express()
   .use("/app", (request, response) => {
     const { pipe } = renderToPipeableStream(<App />, {
       onShellReady() {
-        response.setHeader("content-type", "text/html");
+        response.setHeader("Content-Type", "text/html;charset=utf-8");
         pipe(response);
       },
     });

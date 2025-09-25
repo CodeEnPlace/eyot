@@ -6,6 +6,7 @@ import toml from "toml";
 import esbuild from "esbuild";
 import { glob } from "glob";
 import arg from "arg";
+import * as prettier from "prettier";
 
 const argSpec = {
   "--app": String,
@@ -71,14 +72,14 @@ app    = "./target/dineamik/app.cjs"
 client = "./target/dineamik/client"
 server = "./target/dineamik/server.jsx"
 
-[srv]
+[server]
 path = "/dineamik"
 
-[eslint.client]
+[esbuild.client]
 format = "esm"
 target = ["es2020"]
 
-[eslint.server]
+[esbuild.server]
 format   = "cjs"
 jsx      = "automatic"
 platform = "node"
@@ -92,12 +93,15 @@ async function codegen() {
   const entryPoints = await glob(config.src.glob);
 
   const serverScriptPath = _path.join(config.out.server);
-  const dineamikRuntimeScriptPath = _path.join(config.srv.path, "runtime.js");
+  const dineamikRuntimeScriptPath = _path.join(
+    config.server.path,
+    "runtime.js",
+  );
 
   const commonConfig = {
-    ...(config.eslint?.client ?? {}),
+    ...(config.esbuild?.client ?? {}),
     bundle: true,
-    // minify: true,
+    minify: args["--production"],
   };
   const [
     {
@@ -130,13 +134,26 @@ export {jsx} from "react/jsx-runtime";
   console.log("wrote", _path.join(config.out.client, "runtime.js"));
 
   const serverSrc =
-    `        import {useId}from "react"; ` +
+    `        import {useId}from "react";
+
+
+export const importMap = ${JSON.stringify(JSON.stringify({ imports: { react: dineamikRuntimeScriptPath } }))}      ;
+      export function HeadPrelude(){
+
+return <>
+  <script
+  type="importmap"
+  dangerouslySetInnerHTML={{__html: importMap}}
+  />
+</>
+      
+      }` +
     Object.entries(outputs)
       .map(([_outPath, { entryPoint: _entryPoint, exports }]) => {
         const outPath = _path.join(process.cwd(), _outPath);
         const entryPoint = _path.join(process.cwd(), _entryPoint);
         const clientServedPath = _path.join(
-          config.srv.path,
+          config.server.path,
           _path.relative(_path.join(config.out.client), outPath),
         );
         const serverScriptImportPath = _path.relative(
@@ -151,23 +168,24 @@ import {${exports.map((x) => `${x} as Dineamik_${x}`).join(",")}} from ${JSON.st
 
 ${exports
   .map(
-    (x) => `export function ${x}(props){
-    const id = useId()
+    (x) => `
+
+export function ${x}(props){
+  const id = useId()
+
   return <>
-  <script
-    type="importmap"
-    dangerouslySetInnerHTML={{__html: ${JSON.stringify(JSON.stringify({ imports: { react: dineamikRuntimeScriptPath } }))}}}
-  />
+    <div id={id}><Dineamik_${x} {...props}/></div>
 
-  <div id={id}><Dineamik_${x} {...props}/></div>
-
-  <script type="module" id={id}>
-{\`
-import {${x}} from ${JSON.stringify(clientServedPath)};
-import { hydrateRoot, jsx } from ${JSON.stringify(dineamikRuntimeScriptPath)};
-const root = hydrateRoot(document.getElementById(\${JSON.stringify(id)}), jsx(${x}, \${JSON.stringify(props)}));
-\`}
-  </script>
+    <script type="module">
+      {\`
+        import {${x}} from ${JSON.stringify(clientServedPath)};
+        import { hydrateRoot, jsx } from ${JSON.stringify(dineamikRuntimeScriptPath)};
+        const root = hydrateRoot(
+          document.getElementById(\${JSON.stringify(id)}),
+          jsx(${x}, \${JSON.stringify(props)})
+        );
+      \`}
+    </script>
   </>
   } `,
   )
@@ -175,7 +193,10 @@ const root = hydrateRoot(document.getElementById(\${JSON.stringify(id)}), jsx(${
       })
       .join("\n");
 
-  await fs.writeFile(serverScriptPath, serverSrc);
+  await fs.writeFile(
+    serverScriptPath,
+    await prettier.format(serverSrc, { parser: "typescript" }),
+  );
 
   console.log("wrote", serverScriptPath);
 }
@@ -185,7 +206,8 @@ async function build() {
   const config = await loadConfig();
 
   const commonConfig = {
-    ...(config.eslint?.server ?? {}),
+    ...(config.esbuild?.server ?? {}),
+    minify: args["--production"],
     bundle: true,
   };
 
@@ -198,15 +220,10 @@ async function build() {
   console.log("wrote", _path.join(config.out.app));
 }
 
-async function watch() {
-  const config = await loadConfig();
-}
-
 const commands = {
   build,
   codegen,
   init,
-  watch,
 };
 
 const command = commands[process.argv[2]];

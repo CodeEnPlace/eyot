@@ -12,14 +12,14 @@ client = "./target/dineamik/client"
 server = "./target/dineamik/server.jsx"
 app = "./target/dineamik/app.cjs"
 
-[srv]
+[server]
 path = "/dineamik"
 
-[eslint.client]
+[esbuild.client]
 target = ["es2020"]
 format = "esm"
 
-[eslint.server]
+[esbuild.server]
 platform = "node"
 format = "cjs"
 jsx = "automatic"
