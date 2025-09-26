@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["crates/eyot_lib", "crates/eyot_cli"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "ISC"
+
+[workspace.dependencies]
+eyot_lib = { path = "crates/eyot_lib" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+glob = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+rolldown = "1.2.9"
+rolldown_common = { version = "1.2.9", features = ["deserialize_bundler_options"] }
+rolldown_plugin = "1.2.9"
+rolldown_utils = "1.2.9"
+clap = { version = "4", features = ["derive"] }

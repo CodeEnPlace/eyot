@@ -1,0 +1,15 @@
+[package]
+name = "eyot_cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "eyot"
+path = "src/main.rs"
+
+[dependencies]
+eyot_lib.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+clap.workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "eyot_lib"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+glob.workspace = true
+tokio.workspace = true
+rolldown.workspace = true
+rolldown_common.workspace = true
+rolldown_plugin.workspace = true
+rolldown_utils.workspace = true

@@ -1,0 +1,24 @@
+# All Paths are relative to THIS FILE
+# If you move this config file, you will need to update the paths
+
+typescript = false
+
+[src]
+glob = "./eyot/*.jsx"
+app = "./index.jsx"
+
+[out]
+client = "./target/eyot/client"
+server = "./target/eyot/server.jsx"
+app = "./target/eyot/app.cjs"
+
+[server]
+path = "/eyot"
+
+[rolldown.client]
+format = "esm"
+transform = { target = "es2020", jsx = { runtime = "classic" } }
+
+[rolldown.server]
+platform = "node"
+format = "cjs"

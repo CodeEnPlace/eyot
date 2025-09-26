@@ -1,6 +1,6 @@
 import React from "react";
 import { renderToPipeableStream } from "react-dom/server";
-import { HeadPrelude, Counter, Clock } from "./target/dineamik/server.jsx";
+import { HeadPrelude, Counter, Clock } from "./target/eyot/server.jsx";
 import express from "express";
 
 async function SubComp({ children }) {
@@ -37,7 +37,7 @@ function App() {
 const PORT = "3333";
 
 express()
-  .use("/dineamik", express.static("./target/dineamik/client"))
+  .use("/eyot", express.static("./target/eyot/client"))
   .use("/app", (request, response) => {
     const { pipe } = renderToPipeableStream(<App />, {
       onShellReady() {
