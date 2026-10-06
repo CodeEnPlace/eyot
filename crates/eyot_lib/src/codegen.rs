@@ -84,6 +84,7 @@ export function {x}(props) {{
         }
     }
 
+    std::fs::create_dir_all(server_dir).with_context(|| format!("creating {}", server_dir.display()))?;
     std::fs::write(&config.out.server, src).with_context(|| format!("writing {}", config.out.server.display()))?;
     println!("wrote {}", config.out.server.display());
     Ok(())
