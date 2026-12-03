@@ -39,6 +39,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@nextest
 
+      # The integration test runs the real bundler and then executes the server bundle, so it needs node
+      # plus the react fixtures installed.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/eyot_cli/tests/fixtures/package-lock.json
+      - run: npm ci --prefix crates/eyot_cli/tests/fixtures
+
       - id: version
         name: Tag must match workspace version
         run: |
