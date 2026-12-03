@@ -1,0 +1,64 @@
+# The gate every change passes: tests on each push and pull request, and the same job reused by
+# release.yml, where `tag` additionally pins the tag to the version in Cargo.toml. Reused rather than
+# copied so the release can never run a weaker check than day-to-day CI.
+
+name: verify
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag that must match the workspace version (empty to skip the check)
+        type: string
+        default: ""
+    outputs:
+      version:
+        description: The workspace version
+        value: ${{ jobs.verify.outputs.version }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
+
+      # The integration test runs the real bundler and then executes the server bundle, so it needs node
+      # plus the react fixtures installed.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: crates/eyot_cli/tests/fixtures/package-lock.json
+      - run: npm ci --prefix crates/eyot_cli/tests/fixtures
+
+      # Gate a release on the tag matching Cargo.toml, so a mistyped tag fails in seconds rather than
+      # after five cross-platform builds.
+      - id: version
+        run: |
+          set -exuo pipefail
+          crate="$(cargo metadata --format-version 1 --no-deps \
+            | jq -r '.packages[] | select(.name == "eyot_cli") | .version')"
+          tag="${{ inputs.tag }}"
+          if [ -n "$tag" ] && [ "${tag#v}" != "$crate" ]; then
+            echo "::error::tag $tag does not match Cargo.toml version $crate"
+            exit 1
+          fi
+          echo "version=$crate" >> "$GITHUB_OUTPUT"
+
+      - run: cargo nextest run --workspace --all-features
