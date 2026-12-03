@@ -8,6 +8,9 @@
 //
 // Usage: build-npm-packages --version 0.1.0 --artifacts <dir> [--out npm] [--pkg @codeenplace/eyot] [--bin eyot]
 //
+// Every package carries a repository field: npm rejects a provenance-signed publish whose
+// repository.url does not match the repository the provenance attests to.
+//
 // <dir> holds one subdirectory per platform named bin-<platform> (the layout actions/download-artifact
 // produces), each containing the binary.
 
@@ -31,6 +34,7 @@ const { values } = parseArgs({
 		pkg: { type: "string", default: "@codeenplace/eyot" },
 		bin: { type: "string", default: "eyot" },
 		license: { type: "string", default: "ISC" },
+		repository: { type: "string", default: "https://github.com/CodeEnPlace/eyot" },
 	},
 });
 
@@ -41,7 +45,8 @@ for (const required of ["version", "artifacts"]) {
 	}
 }
 
-const { version, artifacts, out, pkg, bin, license } = values;
+const { version, artifacts, out, pkg, bin, license, repository } = values;
+const repo = { type: "git", url: `git+${repository}.git` };
 
 const json = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 
@@ -89,6 +94,7 @@ for (const { platform, os, cpu } of PLATFORMS) {
 		version,
 		license,
 		description: `${os}-${cpu} binary for ${bin}`,
+		repository: repo,
 		os: [os],
 		cpu: [cpu],
 		files: ["bin"],
@@ -106,6 +112,8 @@ json(join(wrapper, "package.json"), {
 	version,
 	license,
 	description: `${bin} CLI`,
+	repository: repo,
+	homepage: repository,
 	bin: { [bin]: "bin/cli.mjs" },
 	files: ["bin"],
 	optionalDependencies: Object.fromEntries(
