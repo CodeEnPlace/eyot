@@ -1,0 +1,115 @@
+#!/usr/bin/env node
+// Builds the npm publish tree from compiled binaries: one package per platform holding a single binary,
+// plus a wrapper package that lists them as optionalDependencies. npm's os/cpu fields make the install
+// download only the matching binary, so no postinstall and no network fetch are needed.
+//
+// Used by .github/workflows/release.yml and runnable by hand, so a bootstrap publish of a brand-new
+// package name produces byte-identical packaging to a CI release.
+//
+// Usage: build-npm-packages --version 0.1.0 --artifacts <dir> [--out npm] [--pkg @codeenplace/eyot] [--bin eyot]
+//
+// <dir> holds one subdirectory per platform named bin-<platform> (the layout actions/download-artifact
+// produces), each containing the binary.
+
+import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { parseArgs } from "node:util";
+
+const PLATFORMS = [
+	{ platform: "darwin-arm64", os: "darwin", cpu: "arm64" },
+	{ platform: "darwin-x64", os: "darwin", cpu: "x64" },
+	{ platform: "linux-x64", os: "linux", cpu: "x64" },
+	{ platform: "linux-arm64", os: "linux", cpu: "arm64" },
+	{ platform: "win32-x64", os: "win32", cpu: "x64" },
+];
+
+const { values } = parseArgs({
+	options: {
+		version: { type: "string" },
+		artifacts: { type: "string" },
+		out: { type: "string", default: "npm" },
+		pkg: { type: "string", default: "@codeenplace/eyot" },
+		bin: { type: "string", default: "eyot" },
+		license: { type: "string", default: "ISC" },
+	},
+});
+
+for (const required of ["version", "artifacts"]) {
+	if (!values[required]) {
+		console.error(`${basename(process.argv[1])}: --${required} is required`);
+		process.exit(2);
+	}
+}
+
+const { version, artifacts, out, pkg, bin, license } = values;
+
+const json = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+
+// The shim execs the platform package's binary where it lies rather than copying it, so the install stays
+// read-only and `npx` can run straight from a cache.
+const shim = `#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const pkg = require("../package.json");
+const target = \`\${process.platform}-\${process.arch}\`;
+const exe = process.platform === "win32" ? "${bin}.exe" : "${bin}";
+
+let binary;
+try {
+	binary = require.resolve(\`\${pkg.name}-\${target}/bin/\${exe}\`);
+} catch {
+	const supported = Object.keys(pkg.optionalDependencies)
+		.map((dep) => dep.slice(pkg.name.length + 1))
+		.join(", ");
+	console.error(
+		\`\${pkg.name}: no prebuilt binary for \${target}.\\n\` +
+			\`Supported platforms: \${supported}\\n\` +
+			\`If this install ran with --no-optional or --omit=optional, re-run without it.\`,
+	);
+	process.exit(1);
+}
+
+const { status, error } = spawnSync(binary, process.argv.slice(2), { stdio: "inherit" });
+if (error) throw error;
+process.exit(status ?? 1);
+`;
+
+rmSync(out, { recursive: true, force: true });
+
+for (const { platform, os, cpu } of PLATFORMS) {
+	const exe = os === "win32" ? `${bin}.exe` : bin;
+	const dir = join(out, `${pkg}-${platform}`);
+	mkdirSync(join(dir, "bin"), { recursive: true });
+	cpSync(join(artifacts, `bin-${platform}`, exe), join(dir, "bin", exe));
+	chmodSync(join(dir, "bin", exe), 0o755);
+	json(join(dir, "package.json"), {
+		name: `${pkg}-${platform}`,
+		version,
+		license,
+		description: `${os}-${cpu} binary for ${bin}`,
+		os: [os],
+		cpu: [cpu],
+		files: ["bin"],
+		preferUnplugged: true,
+	});
+	console.log(`${dir}`);
+}
+
+const wrapper = join(out, pkg);
+mkdirSync(join(wrapper, "bin"), { recursive: true });
+writeFileSync(join(wrapper, "bin", "cli.mjs"), shim);
+chmodSync(join(wrapper, "bin", "cli.mjs"), 0o755);
+json(join(wrapper, "package.json"), {
+	name: pkg,
+	version,
+	license,
+	description: `${bin} CLI`,
+	bin: { [bin]: "bin/cli.mjs" },
+	files: ["bin"],
+	optionalDependencies: Object.fromEntries(
+		PLATFORMS.map(({ platform }) => [`${pkg}-${platform}`, version]),
+	),
+});
+console.log(`${wrapper}`);

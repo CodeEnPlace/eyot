@@ -6,7 +6,8 @@
 # binary is downloaded. No postinstall and no network fetch at install time, so `--ignore-scripts` and
 # offline/vendored installs still work.
 #
-# The npm package name is not settled yet — change NPM_PKG below and nothing else.
+# npm auth is trusted publishing (OIDC), not a token: each package name must have a trusted publisher
+# configured on npmjs.com for CodeEnPlace/eyot + release.yml before its first CI publish.
 
 name: release
 
@@ -16,7 +17,7 @@ on:
 
 permissions:
   contents: write # create the GitHub release
-  id-token: write # npm provenance
+  id-token: write # npm trusted publishing (OIDC) + provenance
 
 env:
   NPM_PKG: "@codeenplace/eyot"
@@ -123,90 +124,21 @@ jobs:
           pattern: bin-*
           path: artifacts
 
-      # Packages are generated rather than committed: their only variable content is the version and the
-      # binary, so keeping them in the repo would mean a version bump touching seven files.
+      # Trusted publishing (OIDC): the job exchanges the Actions id-token for a short-lived npm token, so
+      # there is no NPM_TOKEN to rotate or leak. Each of the six package names needs its own trusted
+      # publisher configured on npmjs.com, pointing at this repo and this workflow filename. Provenance is
+      # attached automatically.
       - name: Generate npm packages
-        run: |
-          set -exuo pipefail
-          generate_platform_pkg() {
-            local npm_target="$1" os="$2" cpu="$3" ext="$4"
-            local dir="npm/${NPM_PKG}-${npm_target}"
-            mkdir -p "$dir/bin"
-            cp "artifacts/bin-${npm_target}/${BIN}${ext}" "$dir/bin/${BIN}${ext}"
-            chmod +x "$dir/bin/${BIN}${ext}"
-            jq -n --arg name "${NPM_PKG}-${npm_target}" --arg version "$VERSION" \
-                  --arg os "$os" --arg cpu "$cpu" '{
-              name: $name, version: $version, license: "ISC",
-              os: [$os], cpu: [$cpu], files: ["bin"], preferUnplugged: true,
-              description: "\($os)-\($cpu) binary for eyot"
-            }' > "$dir/package.json"
-          }
-
-          generate_platform_pkg darwin-arm64 darwin arm64 ""
-          generate_platform_pkg darwin-x64   darwin x64   ""
-          generate_platform_pkg linux-x64    linux  x64   ""
-          generate_platform_pkg linux-arm64  linux  arm64 ""
-          generate_platform_pkg win32-x64    win32  x64   ".exe"
-
-          mkdir -p "npm/${NPM_PKG}/bin"
-          jq -n --arg name "$NPM_PKG" --arg version "$VERSION" --arg bin "$BIN" '{
-            name: $name, version: $version, license: "ISC",
-            description: "eyot CLI",
-            bin: { ($bin): "bin/cli.mjs" },
-            files: ["bin"],
-            optionalDependencies: {
-              "\($name)-darwin-arm64": $version,
-              "\($name)-darwin-x64":   $version,
-              "\($name)-linux-x64":    $version,
-              "\($name)-linux-arm64":  $version,
-              "\($name)-win32-x64":    $version
-            }
-          }' > "npm/${NPM_PKG}/package.json"
-
-          # The shim execs the platform package's binary in place rather than copying it, so the install
-          # stays read-only and `npx` can run straight from a cache. Heredoc is tab-indented because
-          # `<<-` only strips tabs.
-          cat > "npm/${NPM_PKG}/bin/cli.mjs" <<-'JS'
-          	#!/usr/bin/env node
-          	import { spawnSync } from "node:child_process";
-          	import { createRequire } from "node:module";
-
-          	const require = createRequire(import.meta.url);
-          	const pkg = require("../package.json");
-          	const target = `${process.platform}-${process.arch}`;
-          	const exe = process.platform === "win32" ? "eyot.exe" : "eyot";
-
-          	let bin;
-          	try {
-          	  bin = require.resolve(`${pkg.name}-${target}/bin/${exe}`);
-          	} catch {
-          	  const supported = Object.keys(pkg.optionalDependencies)
-          	    .map((d) => d.slice(pkg.name.length + 1))
-          	    .join(", ");
-          	  console.error(
-          	    `${pkg.name}: no prebuilt binary for ${target}.\n` +
-          	      `Supported platforms: ${supported}\n` +
-          	      `If this install ran with --no-optional or --omit=optional, re-run without it.`,
-          	  );
-          	  process.exit(1);
-          	}
-
-          	const { status, error } = spawnSync(bin, process.argv.slice(2), { stdio: "inherit" });
-          	if (error) throw error;
-          	process.exit(status ?? 1);
-          	JS
-          chmod +x "npm/${NPM_PKG}/bin/cli.mjs"
+        run: ./scripts/build-npm-packages --version "$VERSION" --artifacts artifacts --pkg "$NPM_PKG"
 
       # Platform packages first: the wrapper's optionalDependencies must already resolve on the registry.
       - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -exuo pipefail
           for dir in npm/${NPM_PKG}-*; do
-            npm publish "$dir" --access public --provenance
+            npm publish "$dir" --access public
           done
-          npm publish "npm/${NPM_PKG}" --access public --provenance
+          npm publish "npm/${NPM_PKG}" --access public
 
   github-release:
     needs: [verify, build]
