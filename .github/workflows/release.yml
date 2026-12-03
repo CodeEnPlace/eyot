@@ -1,0 +1,223 @@
+# Tagged-release pipeline: one git tag `vX.Y.Z` produces native binaries for mac/windows/linux, a GitHub
+# release, and an npm publish.
+#
+# npm layout follows the esbuild/swc pattern: one package per platform holding a single binary, plus a
+# thin wrapper package that lists them as optionalDependencies. npm's os/cpu fields mean only the matching
+# binary is downloaded. No postinstall and no network fetch at install time, so `--ignore-scripts` and
+# offline/vendored installs still work.
+#
+# The npm package name is not settled yet — change NPM_PKG below and nothing else.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the GitHub release
+  id-token: write # npm provenance
+
+env:
+  NPM_PKG: "@codeenplace/eyot"
+  BIN: eyot
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Gate everything behind the tag matching the version in Cargo.toml, so a mistyped tag fails in seconds
+  # rather than after five cross-platform builds.
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
+
+      - id: version
+        name: Tag must match workspace version
+        run: |
+          set -exuo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          crate="$(cargo metadata --format-version 1 --no-deps \
+            | jq -r '.packages[] | select(.name == "eyot_cli") | .version')"
+          [ "$tag" = "$crate" ] || {
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $crate"
+            exit 1
+          }
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+      - run: cargo nextest run --workspace --all-features
+
+  build:
+    needs: verify
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: macos-latest,     target: aarch64-apple-darwin,      npm: darwin-arm64 }
+          - { os: macos-latest,     target: x86_64-apple-darwin,       npm: darwin-x64   }
+          - { os: ubuntu-latest,    target: x86_64-unknown-linux-gnu,  npm: linux-x64    }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, npm: linux-arm64  }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    npm: win32-x64    }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - run: cargo build --release --locked --target ${{ matrix.target }} --bin ${{ env.BIN }}
+
+      # Upload the bare binary (consumed by the npm job) and an archive (attached to the release).
+      - name: Stage artifacts
+        shell: bash
+        run: |
+          set -exuo pipefail
+          ext=""
+          [ "${{ runner.os }}" = "Windows" ] && ext=".exe"
+          mkdir -p stage
+          cp "target/${{ matrix.target }}/release/${BIN}${ext}" "stage/${BIN}${ext}"
+          name="${BIN}-${{ needs.verify.outputs.version }}-${{ matrix.target }}"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "${name}.zip" "./stage/${BIN}${ext}"
+          else
+            tar -czf "${name}.tar.gz" -C stage "${BIN}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.npm }}
+          path: stage/${{ env.BIN }}*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.npm }}
+          path: |
+            *.tar.gz
+            *.zip
+          if-no-files-found: error
+
+  npm:
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: artifacts
+
+      # Packages are generated rather than committed: their only variable content is the version and the
+      # binary, so keeping them in the repo would mean a version bump touching seven files.
+      - name: Generate npm packages
+        run: |
+          set -exuo pipefail
+          generate_platform_pkg() {
+            local npm_target="$1" os="$2" cpu="$3" ext="$4"
+            local dir="npm/${NPM_PKG}-${npm_target}"
+            mkdir -p "$dir/bin"
+            cp "artifacts/bin-${npm_target}/${BIN}${ext}" "$dir/bin/${BIN}${ext}"
+            chmod +x "$dir/bin/${BIN}${ext}"
+            jq -n --arg name "${NPM_PKG}-${npm_target}" --arg version "$VERSION" \
+                  --arg os "$os" --arg cpu "$cpu" '{
+              name: $name, version: $version, license: "ISC",
+              os: [$os], cpu: [$cpu], files: ["bin"], preferUnplugged: true,
+              description: "\($os)-\($cpu) binary for eyot"
+            }' > "$dir/package.json"
+          }
+
+          generate_platform_pkg darwin-arm64 darwin arm64 ""
+          generate_platform_pkg darwin-x64   darwin x64   ""
+          generate_platform_pkg linux-x64    linux  x64   ""
+          generate_platform_pkg linux-arm64  linux  arm64 ""
+          generate_platform_pkg win32-x64    win32  x64   ".exe"
+
+          mkdir -p "npm/${NPM_PKG}/bin"
+          jq -n --arg name "$NPM_PKG" --arg version "$VERSION" --arg bin "$BIN" '{
+            name: $name, version: $version, license: "ISC",
+            description: "eyot CLI",
+            bin: { ($bin): "bin/cli.mjs" },
+            files: ["bin"],
+            optionalDependencies: {
+              "\($name)-darwin-arm64": $version,
+              "\($name)-darwin-x64":   $version,
+              "\($name)-linux-x64":    $version,
+              "\($name)-linux-arm64":  $version,
+              "\($name)-win32-x64":    $version
+            }
+          }' > "npm/${NPM_PKG}/package.json"
+
+          # The shim execs the platform package's binary in place rather than copying it, so the install
+          # stays read-only and `npx` can run straight from a cache. Heredoc is tab-indented because
+          # `<<-` only strips tabs.
+          cat > "npm/${NPM_PKG}/bin/cli.mjs" <<-'JS'
+          	#!/usr/bin/env node
+          	import { spawnSync } from "node:child_process";
+          	import { createRequire } from "node:module";
+
+          	const require = createRequire(import.meta.url);
+          	const pkg = require("../package.json");
+          	const target = `${process.platform}-${process.arch}`;
+          	const exe = process.platform === "win32" ? "eyot.exe" : "eyot";
+
+          	let bin;
+          	try {
+          	  bin = require.resolve(`${pkg.name}-${target}/bin/${exe}`);
+          	} catch {
+          	  const supported = Object.keys(pkg.optionalDependencies)
+          	    .map((d) => d.slice(pkg.name.length + 1))
+          	    .join(", ");
+          	  console.error(
+          	    `${pkg.name}: no prebuilt binary for ${target}.\n` +
+          	      `Supported platforms: ${supported}\n` +
+          	      `If this install ran with --no-optional or --omit=optional, re-run without it.`,
+          	  );
+          	  process.exit(1);
+          	}
+
+          	const { status, error } = spawnSync(bin, process.argv.slice(2), { stdio: "inherit" });
+          	if (error) throw error;
+          	process.exit(status ?? 1);
+          	JS
+          chmod +x "npm/${NPM_PKG}/bin/cli.mjs"
+
+      # Platform packages first: the wrapper's optionalDependencies must already resolve on the registry.
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -exuo pipefail
+          for dir in npm/${NPM_PKG}-*; do
+            npm publish "$dir" --access public --provenance
+          done
+          npm publish "npm/${NPM_PKG}" --access public --provenance
+
+  github-release:
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          path: archives
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: archives/*
+          generate_release_notes: true
