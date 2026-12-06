@@ -1,0 +1,15 @@
+typescript = true
+[src]
+app = "./app.tsx"
+glob = "./counter.tsx"
+[out]
+app = "./dist/app.cjs"
+client = "./public/eyot/client"
+server = "./generated/components.tsx"
+[server]
+path = "/eyot/client"
+[rolldown.client]
+format = "esm"
+[rolldown.server]
+format = "cjs"
+platform = "node"

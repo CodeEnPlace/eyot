@@ -5,7 +5,7 @@ use anyhow::bail;
 const TEMPLATE: &str = r#"# All Paths are relative to THIS FILE
 # If you move this config file, you will need to update the paths
 
-typescript = false # generate typescript files (leave false to generate plain javascript (this is currently not implemented, but is obviously a requirement for a serious v1 release))
+typescript = false # emit out.server as TSX whose wrappers are typed with each island's props (point out.server at a .tsx file)
 
 [src]
 app  = "./index.jsx" # The entry point for your server bundle.

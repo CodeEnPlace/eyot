@@ -437,6 +437,7 @@ dependencies = [
  "anyhow",
  "clap",
  "eyot_lib",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
