@@ -3,6 +3,8 @@ name = "eyot_cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+description = "CLI for eyot: build React islands and their SSR wrappers"
 
 [[bin]]
 name = "eyot"

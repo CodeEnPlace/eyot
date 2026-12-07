@@ -3,6 +3,8 @@ name = "eyot_lib"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+description = "Islands-as-a-library for React: bundles island entry points with rolldown and generates typed SSR + hydration wrappers"
 
 [dependencies]
 anyhow.workspace = true

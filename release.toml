@@ -1,0 +1,10 @@
+# cargo-release drives the version bump and the git tag only. The crates are not published to crates.io:
+# binaries ship via release.yml, which fires on a single workspace tag `v<version>` and checks it against
+# Cargo.toml. Pushing stays manual because the repo is driven through jj.
+publish = false
+push = false
+shared-version = true
+consolidate-commits = true
+tag-name = "v{{version}}"
+pre-release-commit-message = "Release v{{version}}"
+allow-branch = ["*", "HEAD"]
